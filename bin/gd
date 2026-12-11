@@ -1,4 +1,0 @@
-#!/bin/bash
-clear;
-git diff $1;
-echo -e "\n";

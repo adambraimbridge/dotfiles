@@ -1,0 +1,59 @@
+#!/bin/bash
+#
+# Sets up these dotfiles.
+#
+#   ./install                  on this computer, for the user running it
+#   ./install user@host ...    copies them to ~/.dotfiles on each host over ssh, and sets them up there
+#
+# Run it again at any time: it changes only what is not set up yet.
+set -euo pipefail
+
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+FILES=(bashrc inputrc aptdate-install.sh install)
+
+if [ $# -gt 0 ]; then
+    for host in "$@"; do
+        echo "== $host"
+        tar -C "$DIR" -cf - "${FILES[@]}" | ssh "$host" '
+            set -e
+            if [ -d ~/.dotfiles/.git ]; then
+                echo "~/.dotfiles there is a git clone. Pull it and run its install instead." >&2
+                exit 1
+            fi
+            rm -rf ~/.dotfiles.new
+            mkdir ~/.dotfiles.new
+            tar -xf - -C ~/.dotfiles.new
+            rm -rf ~/.dotfiles
+            mv ~/.dotfiles.new ~/.dotfiles
+            bash ~/.dotfiles/install'
+    done
+    exit 0
+fi
+
+STAMP=$(date +%F)
+
+# ~/.inputrc is a link to the one here. A file already there is kept beside it.
+if [ "$(readlink ~/.inputrc 2>/dev/null)" != "$DIR/inputrc" ]; then
+    if [ -e ~/.inputrc ] || [ -L ~/.inputrc ]; then
+        mv ~/.inputrc ~/.inputrc.before-dotfiles-"$STAMP"
+        echo "Kept the old ~/.inputrc as ~/.inputrc.before-dotfiles-$STAMP."
+    fi
+    ln -s "$DIR/inputrc" ~/.inputrc
+    echo "Linked ~/.inputrc."
+fi
+
+# ~/.bashrc loads the shared settings with one line at its end.
+LOAD_LINE="if [ -r \"$DIR/bashrc\" ]; then . \"$DIR/bashrc\"; fi"
+touch ~/.bashrc
+if ! grep -qxF "$LOAD_LINE" ~/.bashrc; then
+    cp ~/.bashrc ~/.bashrc.before-dotfiles-"$STAMP"
+    printf '\n# Shared shell settings from the dotfiles repo.\n%s\n' "$LOAD_LINE" >> ~/.bashrc
+    echo "Added the dotfiles line to ~/.bashrc (old copy in ~/.bashrc.before-dotfiles-$STAMP)."
+fi
+
+# aptdate, on Debian and Ubuntu. Once installed, it updates itself.
+if command -v apt-get >/dev/null && ! command -v aptdate >/dev/null; then
+    bash "$DIR/aptdate-install.sh"
+fi
+
+echo "Done. Open a new terminal to use it."

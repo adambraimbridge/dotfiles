@@ -1,0 +1,13 @@
+$include /etc/inputrc
+
+# Up and Down search the history for commands starting with what is typed, as oh-my-zsh did.
+# Terminals send one of two codes for each arrow, so both are bound.
+"\e[A": history-search-backward
+"\e[B": history-search-forward
+"\eOA": history-search-backward
+"\eOB": history-search-forward
+
+# Tab lists every match at once, ignores case, and never rings the bell.
+set show-all-if-ambiguous on
+set completion-ignore-case on
+set bell-style none
