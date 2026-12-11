@@ -157,6 +157,7 @@ report_turned_off_sources() {
         fi
     done <<< "$sources_off"
     explain "Delete the file of any source you no longer use, and aptdate stops listing it."
+    explain "When you have turned a source back on, run aptdate again to get its updates."
 }
 
 human_size() { numfmt --to=iec --suffix=B "$1"; }
