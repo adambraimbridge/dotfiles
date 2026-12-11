@@ -28,4 +28,6 @@ Each host gets a copy in `~/.dotfiles`. Run the same command again after a chang
 
 ## aptdate
 
+This repo is where aptdate is published: 20goto10.run sends `curl` and `wget`, and `/aptdate`, to `aptdate-install.sh` on `master`, so a push here is a release. The gist it used to live in now only runs this copy.
+
 Installed copies of aptdate check the published installer for a newer version. They compare the parts between the `cat > "$WORK_DIR/aptdate" <<'APTDATE'` and `APTDATE` lines, and between the `reminder.sh` and `REMINDER` lines, so the installer keeps that layout: both parts inside the one file.
