@@ -96,6 +96,69 @@ report_new_release() {
     fi
 }
 
+# An Ubuntu release upgrade turns off every source that is not Ubuntu's own. It adds Enabled: no to a
+# .sources file, and comments out a .list file it cannot convert and renames it to .list.disabled.
+# Prints one line per turned-off source: the file, the address and the suite.
+turned_off_sources() {
+    local file
+    for file in /etc/apt/sources.list.d/*.disabled; do
+        [ -f "$file" ] || continue
+        sed -n 's/^#[[:space:]]*deb[[:space:]]\+\(\[[^]]*\][[:space:]]\+\)\{0,1\}\([^[:space:]]\+\)[[:space:]]\+\([^[:space:]]\+\).*/\2 \3/p' "$file" |
+            while read -r address suite; do printf '%s %s %s\n' "$file" "$address" "$suite"; done
+    done
+    for file in /etc/apt/sources.list.d/*.sources; do
+        [ -f "$file" ] || continue
+        awk -v RS= -v file="$file" '{
+            enabled = 1; address = ""; suite = ""
+            count = split($0, lines, "\n")
+            for (i = 1; i <= count; i++) {
+                key = tolower(lines[i]); sub(/:.*/, "", key)
+                value = lines[i]; sub(/^[^:]*:[ \t]*/, "", value)
+                if (key == "enabled" && tolower(value) ~ /^no/) enabled = 0
+                if (key == "uris") address = value
+                if (key == "suites") suite = value
+            }
+            if (!enabled) print file, address, suite
+        }' "$file"
+    done
+}
+
+# A package such as claude-desktop writes its own source when it is configured. Names the installed
+# package whose install script mentions the source's server, if there is one.
+package_that_writes_source() {
+    local server
+    server=$(sed 's#^[a-z+]*://##; s#/.*##' <<< "$1")
+    grep -lF "$server" /var/lib/dpkg/info/*.postinst 2>/dev/null | sed -n '1{s#.*/##; s/\.postinst$//; s/:.*//; p}' || true
+}
+
+report_turned_off_sources() {
+    local sources_off file address suite package release
+    sources_off=$(turned_off_sources)
+    [ -n "$sources_off" ] || return 0
+    release=$(. /etc/os-release && echo "${VERSION_CODENAME:-}")
+    heading "Sources that are turned off"
+    explain "A release upgrade turns off every source that is not Ubuntu's own. You get no updates from these until you turn them back on."
+    while read -r file address suite; do
+        printf '  %s%s%s\n      %s%s, suite %s%s\n' "$BOLD" "$file" "$RESET" "$DIM" "$address" "$suite" "$RESET"
+        package=$(package_that_writes_source "$address")
+        if [ -n "$package" ] && [[ "$file" == *.disabled ]]; then
+            printf '      The %s package writes this source. To turn it back on, run:\n' "$package"
+            printf '      sudo dpkg-reconfigure %s && sudo rm %s\n' "$package" "$file"
+        elif [ -n "$package" ]; then
+            printf '      The %s package writes this source. To turn it back on, run:\n' "$package"
+            printf '      sudo dpkg-reconfigure %s\n' "$package"
+        elif [[ "$file" == *.disabled ]]; then
+            printf '      The upgrade could not convert this file. Write the source again as a .sources file\n'
+            printf '      (see man sources.list), then delete this one. Delete it too if you no longer use it.\n'
+        else
+            printf '      Check that the supplier publishes packages for %s. If the suite names an older\n' "${release:-this release}"
+            printf '      release, change it to %s. Then change Enabled: no to Enabled: yes:\n' "${release:-this one}"
+            printf '      sudoedit %s\n' "$file"
+        fi
+    done <<< "$sources_off"
+    explain "Delete the file of any source you no longer use, and aptdate stops listing it."
+}
+
 human_size() { numfmt --to=iec --suffix=B "$1"; }
 
 # Lines under an apt heading such as "The following upgrades have been deferred", as one name per line.
@@ -215,6 +278,7 @@ if [ "$APT_CHANGES" -eq 0 ] && [ "$APTDATE_UPDATE" -eq 0 ]; then
     record_run
     report_restart || true
     report_new_release
+    report_turned_off_sources
     exit 0
 fi
 
@@ -243,6 +307,7 @@ heading "Done"
 record_run
 report_restart || echo "${GREEN}All updates are installed. You do not need to restart.${RESET}"
 report_new_release
+report_turned_off_sources
 
 if [ "$APTDATE_UPDATE" -eq 1 ]; then
     heading "Updating aptdate"
